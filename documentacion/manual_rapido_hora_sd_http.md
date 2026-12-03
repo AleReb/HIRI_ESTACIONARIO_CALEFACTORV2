@@ -1,39 +1,54 @@
-# HIRI · Manual rápido de hora, guardado SD y transmisión HTTP
+# Guía de terreno · HIRI AUCA
 
-Conecta el computador al **puerto USB de la maleta HIRI**. En el monitor serie del IDE de Arduino, selecciona el puerto serie correspondiente a la maleta, **115200 baudios** y **«Ambos NL y CR»** o **«Nueva línea»**. Envía un comando por línea. Para consultar la ayuda, escribe `help` o `?`.
+Estación CAL V1.0.6 · Calefactor V2, firmware 1.0.0 · 3 de diciembre de 2026
 
-## Mostrar u ocultar los mensajes automáticos por USB
+## Comprobar el equipo al encender
 
-El monitor serie arranca en modo silencioso si aún no has elegido un modo. Envía `set verbose on` para ver las tramas y el diagnóstico periódico, o `set verbose off` para ocultarlos. Consulta el modo con `config system`. El cambio es inmediato y se guarda en flash. Los comandos y errores siguen visibles en ambos modos.
+Conecta el USB del ESP32. Abre el monitor serie a **115200 baudios**, selecciona **Nueva línea** y envía un comando por línea. La primera línea de firmware identifica la versión instalada. Después de cargar las preferencias, busca `[CONFIG] Serial verbose: ON` u `OFF`.
 
-El calefactor lee sus sensores aproximadamente cada segundo. La maleta lee las partículas cuando recibe una trama válida del Plantower. Ambos siguen midiendo con el monitor en silencio.
+| Envía | Qué comprobar |
+|---|---|
+| `sysinfo` | La versión y el ID corresponden al equipo físico. |
+| `config system` | Estado del enlace con el calefactor, estado del relé y verbose USB. |
+| `rtc` | La fecha y la hora son correctas antes de registrar mediciones. |
+| `sdinfo` | La tarjeta está montada y el nombre del CSV corresponde al día. |
+| `stats` | Streaming y registro SD están activos según la operación prevista. |
 
-## Ajustar la hora con la red celular
+**Calefactor.** `UART lista` indica que el puerto fue inicializado. `CONECTADO` en la configuración indica datos recientes. Si el relé muestra `SIN DATOS`, comprueba alimentación, masa común y cruce de TX/RX. El aviso de versión ausente admite módulos que siguen enviando telemetría.
 
-1. Envía `rtc` para consultar la fecha y hora del equipo.
-2. Envía `modemtime` y comprueba la fecha y hora que entrega el módem. Si aún no tiene una hora válida, espera a que se registre en la red y repite la consulta.
-3. Envía `rtcsync`. Si la diferencia supera los 30 segundos, el equipo ajusta el RTC y guarda la hora directamente. Si aparece `Within threshold; no sync needed`, la diferencia está dentro del margen y el RTC conserva su hora, aunque después aparezca `Sync failed`.
-4. Envía `rtc` otra vez para verificar la hora.
+### Ajustar la hora
 
-## Cambiar los intervalos de guardado y transmisión
+1. Consulta `rtc` y luego `modemtime`. Comprueba la fecha y la hora del módem antes de usarlas como referencia.
+2. Envía `rtcsync`. El RTC se ajusta cuando la diferencia supera los 30 s. El mensaje `Within threshold; no sync needed` indica que ya estaba dentro del margen.
+3. Repite `rtc` y verifica el resultado. La siguiente escritura seleccionará el CSV correspondiente a esa fecha. Si el RTC no responde en el arranque, las mediciones usan el 1 de enero de 2000.
 
-| Operación | Intervalo de fábrica | Ejemplo de comando | Resultado del ejemplo |
-|---|---|---|---|
-| Guardar CSV en la SD | 180 s (3 min) | `set sdsave 3` | Guarda cada 3 segundos con la SD operativa y el registro activo (`loggingEnabled`). |
-| Enviar datos por HTTP | 300 s (5 min) | `set httpsend 60` | Envía el promedio de cada minuto con la transmisión activa (`streaming`). |
+## Guardar en SD y transmitir por HTTP
 
-En ambos comandos puedes elegir **3, 60, 600 o 1200 segundos** (3 segundos, 1 minuto, 10 minutos o 20 minutos). El cambio se aplica al enviar el comando.
+| Operación | Valor de fábrica | Qué se registra |
+|---|---|---|
+| SD | 180 s | Una lectura puntual de cada canal en el CSV diario de 18 columnas. |
+| HTTP | 300 s | Al cierre del intervalo se envían los promedios por canal y los estados de cierre. |
 
-## Guardar y comprobar la configuración
+Consulta los valores efectivos con `config sd` y `config http`. Para guardar cada **3 s** y transmitir cada **5 min**, si HTTP ya indica 300 s, basta con enviar `set sdsave 3`. Cada ajuste válido se guarda en flash. Para cambiar cualquiera de los dos intervalos por consola se admiten **3, 60, 600 o 1200 s**. `configreset` restablece todos los ajustes de fábrica.
 
-**Después de cambiar los intervalos, envía `configsave` para guardar la configuración actual en memoria flash.** Por ejemplo, para guardar en la SD cada 3 segundos y transmitir cada minuto, envía estas líneas en orden, una por una:
+### Seguir el promedio en directo
+
+Envía `set verbose on`. Durante la transmisión automática, cada muestra incorporada muestra su lectura, número de muestras, suma y promedio. Ejemplo con dos tramas Plantower:
 
 ```text
-set sdsave 3
-set httpsend 60
-configsave
+[PROM HTTP] PM2.5_ug_m3 lectura=12.00 n=1 suma=12.00 promedio=12.00
+[PROM HTTP] PM2.5_ug_m3 lectura=18.00 n=2 suma=30.00 promedio=15.00
 ```
 
-Luego envía `config sd` y comprueba que indique 3 segundos. Envía `config http` y comprueba que indique 60 segundos. Según el [README principal](../README.md), cada `set` válido también guarda su cambio automáticamente.
+Cada canal vuelve a contar desde cero en el siguiente intervalo HTTP. El guardado en SD sigue su propio reloj. Envía `set verbose off` para silenciar el diagnóstico periódico.
 
-**Al reiniciar, la maleta conserva los intervalos guardados.** Compruébalos con `config sd` y `config http`. El primer HTTP automático espera un intervalo completo. La SD guarda lecturas puntuales.
+### Identificar el archivo correcto
+
+| Archivo en la SD de la unidad 1 | Cuándo se escribe |
+|---|---|
+| `HIRI_AUCA_1_DD_MM_AAAA.csv` | Mediciones del día. El mensaje `[SD][CSV] Medicion guardada` confirma una escritura. |
+| `respaldo.csv` | Alternativa si falla la apertura, validación o escritura del CSV diario. Usa sus mismas 18 columnas. |
+| `failed_h1.csv` | Registra la URL de un envío HTTP fallido cuando se alcanza esa ruta y la SD está disponible. |
+| `errors_h1.csv` | Eventos de diagnóstico. |
+
+`SIN_INTENTO` en una fila indica que aún no se había intentado el primer envío HTTP. Para localizar el archivo seleccionado usa `sdinfo`; para listar el contenido de la tarjeta, `sdlist`.

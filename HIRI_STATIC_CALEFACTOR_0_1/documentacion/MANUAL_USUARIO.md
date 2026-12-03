@@ -1,131 +1,36 @@
-# Manual de usuario — HIRI AUCA 4
+# Operar la estación HIRI AUCA
 
-Firmware: `CAL V0.0.1`
+**Equipo:** estación ESP32 CAL V1.0.6 con calefactor ESP8266 1.0.0. La configuración del código corresponde a HIRI-AUCA-1. El ID de una placa instalada se consulta con `sysinfo`.
 
-Equipo: `HIRI-AUCA-4`
+## Al llegar a terreno
 
-## Encendido
+1. Conecta el USB de la estación y abre el monitor serie a **115200 baudios** con **Nueva línea**. Lee la versión en `[BOOT]` y el estado de verbose en `[CONFIG]`.
+2. Envía `rtc` y contrasta la hora. El RTC determina el nombre del archivo diario y la fecha de cada fila.
+3. Envía `stats` y `sdinfo`. Comprueba registro SD activo, tarjeta disponible y archivo del día. Si hay red y transmisión activa, el primer HTTP automático se intenta después de un intervalo completo.
+4. Consulta `config system` para ver la conexión del calefactor y su relé. `OFF` indica relé apagado según una lectura vigente. `SIN DATOS` indica que su estado actual es desconocido.
 
-1. Compruebe cableado, antenas, termocupla, relé, Plantower y tarjeta SD.
-2. Energice la estación y el calefactor.
-3. La OLED muestra la animación y luego revisa:
-   `OLED`, `SD`, `RTC`, `PLANTOWER` y `CALEFACTOR`.
-4. La fila del calefactor confirma que el puerto serial fue iniciado. Si el
-   equipo soporta consulta de versión, aparecerá su número.
-5. La falta de número de versión no es un error: los calefactores antiguos
-   siguen operando mediante sus datos normales.
-6. La estación inicia automáticamente guardado SD y telemetría.
+## Leer la pantalla y usar el botón
 
-## Pantallas
+La OLED alterna cada **10 s** entre Plantower, calefactor y sistema. Con GNSS habilitado incluye GPS y hora. Plantower muestra PM1, PM2.5, PM10 y las lecturas de temperatura y humedad que proporciona la variante compatible. La vista del calefactor muestra SHT, BME, termocupla y relé.
 
-Sin GNSS, la OLED rota entre:
+**B1 (GPIO39)** ejecuta una prueba conjunta: intenta transmitir la muestra puntual por HTTP, guardarla en SD y solicitar **10 s de calefacción**. La indicación `CAL:CMD` confirma el envío de la solicitud. El ESP8266 decide si activa el relé según sus protecciones. Para revisar datos de forma pasiva usa la consola. B2 está deshabilitado en esta configuración.
 
-- Plantower: PM1.0, PM2.5, PM10 y T/RH;
-- calefactor: versión cuando existe, SHT40, BME280, termocupla y relé;
-- sistema: ID, versión HIRI, batería, señal, contadores y modo.
+## Interpretar lo que se guarda
 
-Con GNSS habilitado se agrega GPS y hora.
+| Observación | Interpretación o comprobación |
+|---|---|
+| Hay filas en la SD antes del primer HTTP | Cada destino tiene su intervalo. `SIN_INTENTO` es esperable durante la primera ventana. |
+| Aumenta `n` en las líneas `[PROM HTTP]` | Se incorporan muestras al promedio del canal. Se ve con `set verbose on`. |
+| Aparece `respaldo.csv` | Revisa el archivo diario y su cabecera. La estación vuelve a intentar el CSV diario con la siguiente medición. |
+| Falta la versión del calefactor | Comprueba `config system` y la recepción de tramas DATA. La consulta de versión es opcional. |
+| No aparecen envíos | Consulta `stats`, `config http` y `netinfo`. Tras tres fallos de conexión el equipo puede quedar en modo SD. |
+| El archivo tiene el año 2000 | Comprueba la conexión y alimentación del DS3231 y consulta `rtc`. |
+| Se ejecutó `start` desde el monitor | Cuando reactiva una transmisión detenida, ese comando deja deshabilitado el registro SD. Verifica el estado con `stats`. |
 
-## Botones
+## Consultas de campo
 
-- BTN1 (GPIO39): ejecuta una acción manual de prueba:
-  1. intenta un envío HTTP;
-  2. guarda el mismo payload en SD;
-  3. solicita 10 segundos de calefacción.
-- BTN2 está deshabilitado en el firmware actual (`BUTTON_PIN_2=-1`).
-
-La prueba térmica sólo es una solicitud: el calefactor la rechaza o la corta si
-la termocupla es inválida, llega a 70 °C o existe una emergencia.
-
-## Operación automática
-
-```text
-Guardado SD: cada 3 minutos
-Envío HTTP: cada 5 minutos
-Reinicio programado: cada 3 horas
-GNSS: apagado por defecto
-```
-
-La estación consulta opcionalmente el firmware del calefactor durante los
-primeros 3 minutos. Esas consultas no interrumpen ninguna otra función.
-
-## Archivos SD
-
-Datos diarios:
-
-```text
-/HIRI_AUCA_4_DD_MM_AAAA.csv
-```
-
-Logs:
-
-```text
-/errors_h4.csv
-/failed_h4.csv
-```
-
-El CSV contiene PM, temperaturas, humedades, estado del relé, señal, resultado
-HTTP, GNSS y batería.
-
-## Consola USB
-
-Conectar a 115200 baudios y terminación de línea `\n`.
-
-Comandos útiles:
-
-```text
-help
-cal 10
-sdinfo
-sdlist
-netinfo
-csq
-sysinfo
-start
-stop
-config
-```
-
-Use `cal N` sólo durante una prueba supervisada; `N` debe estar entre 1 y 300
-segundos.
-
-## Solución de problemas
-
-### El calefactor no muestra versión
-
-Puede ser un firmware antiguo. Si llegan mediciones y la pantalla indica datos
-del calefactor, puede usarse normalmente. HIRI deja de consultar la versión
-después de 3 minutos.
-
-### No llegan datos del calefactor
-
-- Verifique cruce TX/RX: calefactor TX hacia ESP32 RX19 y calefactor RX desde
-  ESP32 TX23.
-- Confirme 9600 baudios y tierra común.
-- Revise las tramas `[CALEFACTOR]` en el monitor serial.
-- Compruebe alimentación del ESP8266.
-
-### No guarda en SD
-
-Ejecute `sdinfo`, revise la tarjeta y compruebe que exista el archivo diario.
-
-### No transmite
-
-Ejecute `csq` y `netinfo`; revise antena, SIM, cobertura y
-`/failed_h4.csv`.
-
-### Lectura térmica inválida
-
-No fuerce el relé. Revise MAX6675, termocupla, polaridad y conexión antes de
-continuar.
-
-## Seguridad y licencia
-
-No deje una prueba del calefactor sin supervisión. El software no sustituye
-protecciones térmicas y eléctricas independientes.
-
-Autor original: Alejandro Rebolledo (`arebolledo@udd.cl`).
-
-Documentación general: **GPL-3.0-only**, solo versión 3. Hardware propio: **CERN-OHL-S-2.0**; consultar [LICENSE](../../LICENSE).
-
-Lea el [descargo de responsabilidad](../../DISCLAIMER.md).
+- [Guía rápida de hora, SD y HTTP (PDF)](../../documentacion/manual_rapido_hora_sd_http.pdf)
+- [Comandos y parámetros de la consola](../../README.md#consola-usb-de-hiri)
+- [Instalación con Arduino IDE](../../README.md#instalar-las-librerías-y-actualizar-el-firmware-con-arduino-ide)
+- [Protecciones del calefactor y manual técnico](../../documentacion/manual_tecnico_hiri_calefactor_v2.md)
+- [Licencia](../../LICENSE) y [descargo del proyecto](../../DISCLAIMER.md)
