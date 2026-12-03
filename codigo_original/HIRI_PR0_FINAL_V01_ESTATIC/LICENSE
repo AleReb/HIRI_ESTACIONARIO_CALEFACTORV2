@@ -1,0 +1,11 @@
+SPDX-License-Identifier: GPL-3.0-only
+
+El firmware propio y la documentación general propia de esta carpeta se
+licencian bajo GNU General Public License, versión 3 únicamente.
+Sin la opción «o cualquier versión posterior».
+
+Texto completo: ../../LICENSES/GPL-3.0-only.txt
+Alcance por componente y exclusiones de terceros: ../../LICENSE
+Autor del proyecto: Alejandro Rebolledo <arebolledo@udd.cl>.
+Los componentes de terceros conservan sus licencias originales.
+Sin garantías, conforme a la licencia.
